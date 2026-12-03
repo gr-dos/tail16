@@ -21,6 +21,16 @@
 #       tail ARGUMENTS, with standard error sent to standard output
 #       (err2out), must write the line LINE.  PROGRAM is tail8.com for
 #       the tail with the small ring.
+#   flt RC 'FAULT' 'ARGUMENTS' FILE...
+#       tail ARGUMENTS, run by fault with one DOS call made to fail (see
+#       below), must write the bytes of the host FILEs, diagnostics
+#       included, and then fault must say that the call was reached and
+#       that it put the INT 21h vector back.
+#   low RC KB 'ARGUMENTS' ['FORMAT']
+#   lowf RC KB 'ARGUMENTS' FILE...
+#       tail ARGUMENTS, run by lowmem in about KB kilobytes of memory,
+#       must write FORMAT, or the bytes of the host FILEs, diagnostics
+#       included.
 #   scr 'COMMAND' 'FORMAT'
 #       COMMAND writes to the console; afterwards the text screen
 #       (scrdump) must show the lines of FORMAT from its top, and
@@ -38,6 +48,16 @@
 #                reads them from the console (CON), not from a
 #                redirected file; alone, it empties the buffer
 #   scrdump.com  writes the text screen to its standard output
+#   fault.com    runs tail with standard error sent to standard output
+#                and one of its DOS calls intercepted: "fault AHAL N e"
+#                makes the Nth call of INT 21h function AH, subfunction
+#                AL (FF: any) fail, and "s" makes it a read of one byte
+#                less than asked for.  3FFF is a read, 4200 a seek from
+#                the start, 4201 from the current position and 4202
+#                from the end.  It ends with a line that says whether
+#                that call was made, and whether the vector is back.
+#   lowmem.com   runs tail, standard error sent to standard output, with
+#                all the free memory taken but some kilobytes
 #   tail8.com    tail.com assembled with -DRING=8: the ring that holds
 #                a device's input is 8 bytes, so that a few typed keys
 #                fill it, come round, and are too many
@@ -59,7 +79,8 @@ DOSBOX=${DOSBOX:-dosbox-x}
 command -v "$DOSBOX" >/dev/null || { echo "$DOSBOX not found" >&2; exit 2; }
 command -v mformat >/dev/null || { echo "mformat (mtools) not found" >&2; exit 2; }
 for f in "$exe" "$helpers/err2out.com" "$helpers/keys.com" \
-         "$helpers/scrdump.com" "$helpers/tail8.com"; do
+         "$helpers/scrdump.com" "$helpers/fault.com" \
+         "$helpers/lowmem.com" "$helpers/tail8.com"; do
     [ -f "$f" ] || { echo "$f not found" >&2; exit 2; }
 done
 exe=$(cd "$(dirname "$exe")" && pwd)/$(basename "$exe")
@@ -75,7 +96,7 @@ cd "$work" || exit 2
 mkdir c want
 cp "$exe" c/tail.com &&
 cp "$helpers/err2out.com" "$helpers/keys.com" "$helpers/scrdump.com" \
-   "$helpers/tail8.com" c/ ||
+   "$helpers/fault.com" "$helpers/lowmem.com" "$helpers/tail8.com" c/ ||
     exit 2
 
 # ------------------------------------------------------------------
@@ -237,6 +258,29 @@ says() {
     raw "err2out ${4:-tail.com} $2 >o$n.out"
     raw "call rc $n"
     printf '%s\n' "$3" > want/$n
+}
+
+flt() {
+    step bytes "$1" "fault $2 tail $3"
+    raw "fault $2 tail.com $3 >o$n.out"
+    raw "call rc $n"
+    shift 3
+    { cat -- "$@"; printf 'fault: fired, vector restored\r\n'; } > want/$n
+}
+
+low() {
+    step bytes "$1" "lowmem $2 tail $3"
+    raw "lowmem $2 tail.com $3 >o$n.out"
+    raw "call rc $n"
+    printf "${4:-}" > want/$n
+}
+
+lowf() {
+    step bytes "$1" "lowmem $2 tail $3"
+    raw "lowmem $2 tail.com $3 >o$n.out"
+    raw "call rc $n"
+    shift 3
+    cat -- "$@" > want/$n
 }
 
 scr() {
@@ -628,6 +672,101 @@ t 0 'tail8 -n +2' 'bcd\r\nef\r\ngh\r\n'
 raw 'keys a~bcd~ef~gh~^~'
 t 0 'tail8 -c +3' '\nbcd\r\nef\r\ngh\r\n'
 raw 'keys'
+
+# --- DOS calls that fail: tail says so, and goes on with the next file.
+# Of LF.TXT only the header is written, then the diagnostic (ERR), then
+# all that was asked of CR.TXT (CRx).  fault's last line shows that the
+# call was the one meant: named by its function, and counted in the
+# order tail makes them.
+printf '==> LF.TXT <==\r\ntail: LF.TXT: read error\r\n' > ERR
+printf '\r\n==> CR.TXT <==\r\n' > HCR
+{ cat HCR; printf 'l11\rl12\r'; } > CR2            # -n 2
+{ cat HCR; printf '2\r'; } > CRC2                  # -c 2
+{ cat HCR; tail -c +2 c/CR.TXT; } > CRCP2          # -c +2
+{ cat HCR; lines 2 12 '\r'; } > CRNP2              # -n +2
+{ cat HCR; cat c/CR.TXT; } > CRALL                # more than it has
+# the size of the file: where it is, and where it ends
+flt 1 '4201 1 e' '-n 2 LF.TXT CR.TXT' ERR CR2
+flt 1 '4202 1 e' '-n 2 LF.TXT CR.TXT' ERR CR2
+flt 1 '4202 1 e' '-c 2 LF.TXT CR.TXT' ERR CRC2
+# reading backwards: the seek, the read, and a read that comes short
+flt 1 '4200 1 e' '-n 2 LF.TXT CR.TXT' ERR CR2
+flt 1 '3FFF 1 e' '-n 2 LF.TXT CR.TXT' ERR CR2
+flt 1 '3FFF 1 s' '-n 2 LF.TXT CR.TXT' ERR CR2
+# the same in the second buffer from the end
+printf '==> BIG.TXT <==\r\ntail: BIG.TXT: read error\r\n' > ERRBIG
+flt 1 '4200 2 e' '-n 4500 BIG.TXT CR.TXT' ERRBIG CRALL
+flt 1 '3FFF 2 e' '-n 4500 BIG.TXT CR.TXT' ERRBIG CRALL
+flt 1 '3FFF 2 s' '-n 4500 BIG.TXT CR.TXT' ERRBIG CRALL
+# the seek to the part wanted, once it is found
+flt 1 '4200 2 e' '-n 2 LF.TXT CR.TXT' ERR CR2
+flt 1 '4200 1 e' '-c 2 LF.TXT CR.TXT' ERR CRC2
+flt 1 '4200 1 e' '-c +2 LF.TXT CR.TXT' ERR CRCP2
+# copying it: the first read, and a later one, after 4096 bytes are out
+flt 1 '3FFF 2 e' '-n 2 LF.TXT CR.TXT' ERR CR2
+flt 1 '3FFF 1 e' '-c 2 LF.TXT CR.TXT' ERR CRC2
+flt 1 '3FFF 1 e' '-c +2 LF.TXT CR.TXT' ERR CRCP2
+tail -c 6000 c/BIG.TXT | head -c 4096 > big4096
+printf 'tail: BIG.TXT: read error\r\n' > ERRBIG2
+printf '==> BIG.TXT <==\r\n' > HBIG
+flt 1 '3FFF 2 e' '-c 6000 BIG.TXT CR.TXT' HBIG big4096 ERRBIG2 CRALL
+tail -n 150 c/BIG.TXT | head -c 4096 > bign4096
+flt 1 '3FFF 4 e' '-n 150 BIG.TXT CR.TXT' HBIG bign4096 ERRBIG2 CRALL
+# dropping lines from the start, and copying what follows them
+flt 1 '3FFF 1 e' '-n +2 LF.TXT CR.TXT' ERR CRNP2
+# line 150 starts in the second buffer: the rest of that is out
+tail -n +150 c/BIG.TXT | head -c 2083 > big2083
+{ cat HCR; lines 150 12 '\r'; } > CRNONE
+flt 1 '3FFF 3 e' '-n +150 BIG.TXT CR.TXT' HBIG big2083 ERRBIG2 CRNONE
+# standard input, and a file alone
+printf 'tail: standard input: read error\r\n' > ERRIN
+flt 1 '3FFF 1 e' '-n 2 <LF.TXT' ERRIN
+flt 1 '4202 1 e' '-n 2 <LF.TXT' ERRIN
+printf 'tail: LF.TXT: read error\r\n' > ERR1
+flt 1 '4200 1 e' '-n 2 LF.TXT' ERR1
+# a call that is not made is not said to be: nothing fails
+step bytes 0 'fault 3FFF 9 e tail -n 2 LF.TXT'
+raw "fault 3FFF 9 e tail.com -n 2 LF.TXT >o$n.out"
+raw "call rc $n"
+printf 'l11\nl12\nfault: not fired, vector restored\r\n' > want/$n
+# and afterwards DOS is as it was
+t 0 'tail -n 2 LF.TXT' 'l11\nl12\n'
+
+# --- little memory.  tail.com needs its buffer and stack, about 7.5 KB
+# with the program, and 4 KB more only for a device read from its end.
+# With 10 KB less the environment there is no room for that ring:
+# files, standard input from a file or a pipe, and a device read from
+# the start do without
+low 0 10 '-n 2 LF.TXT' 'l11\nl12\n'
+low 0 10 '-c 5 CRLF.TXT' 'l12\r\n'
+low 0 10 '-n +11 CR.TXT' 'l11\rl12\r'
+lowf 0 10 '-n 2 LONG.TXT' long2
+lowf 0 10 '-n 4500 BIG.TXT' big4500
+lowf 0 10 '-n +4000 BIG.TXT' bigfrom4000
+lowf 0 10 '-c 70001 BIG.TXT' bigc70001
+low 0 10 '-n 2 <CR.TXT' 'l11\rl12\r'
+step bytes 0 'type MIX.TXT | lowmem 10 tail -n 6'
+raw "type MIX.TXT | lowmem 10 tail.com -n 6 >o$n.out"
+raw "call rc $n"
+cp MIX.6 want/$n
+raw 'keys a~b~c~^~'
+low 0 10 '-n +2' 'b\r\nc\r\n'
+raw 'keys abc~de~^~'
+low 0 10 '-c +3' 'c\r\nde\r\n'
+# a device read from its end is refused, before anything is read of it,
+# and tail goes on
+raw 'keys a~b~^~'
+low 1 10 '-n 1' 'tail: standard input: not enough memory\r\n'
+low 1 10 '-c 1 -' 'tail: standard input: not enough memory\r\n'
+low 1 10 '-n 1 CON LF.TXT - CR.TXT' \
+    '==> CON <==\r\ntail: CON: not enough memory\r\n\r\n==> LF.TXT <==\r\nl12\n\r\n==> standard input <==\r\ntail: standard input: not enough memory\r\n\r\n==> CR.TXT <==\r\nl12\r'
+# the keys are still there: with room for the ring they are read
+low 0 14 '-n 1' 'b\r\n'
+raw 'keys'
+# with too little for the buffer nothing is done
+low 1 5 '-n 2 LF.TXT' 'tail: not enough memory\r\n'
+low 1 5 '-n +2 LF.TXT' 'tail: not enough memory\r\n'
+low 1 5 '--version' 'tail: not enough memory\r\n'
 
 # --- the console as output: CR LF for every line ending
 scr 'tail -n 3 LF.TXT' 'l10\nl11\nl12\n'

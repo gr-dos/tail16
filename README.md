@@ -126,10 +126,10 @@ time. How an input is read depends on what it is:
   the end, its input is kept in a ring in memory, and when the input
   ends the part wanted is copied from the ring. The ring is all the
   memory DOS gave `tail.com` that the program, its buffer and its stack
-  do not use: at least 4 KB, and about 56 KB when 64 KB are free. If
-  the device gave more than the ring holds *and* more of it was wanted
-  than is held, `tail` copies what it holds, reports `too much input:
-  only its end is copied`, and exits with status 1.
+  do not use: about 56 KB when 64 KB are free. If the device gave more
+  than the ring holds *and* more of it was wanted than is held, `tail`
+  copies what it holds, reports `too much input: only its end is
+  copied`, and exits with status 1.
 
 In a disk file a Ctrl+Z (1Ah) is a byte like any other, and does not
 end the file. A character device's input, the keyboard's too, does end
@@ -137,8 +137,14 @@ at a Ctrl+Z. The DOS console driver ends a *write* at a Ctrl+Z; `tail`
 skips the Ctrl+Z and writes the rest, so a file that has one is still
 shown in full on the screen.
 
-`tail.com` needs about 12 KB of memory: the program, the buffer, the
-smallest ring and a small stack.
+`tail.com` needs about 7.5 KB of memory: the program, the buffer and a
+small stack. With less it reports `not enough memory` and does nothing.
+The ring is only needed for a character device read from its end, and
+must then be at least 4 KB, so about 11.5 KB in all: with less, that
+operand is reported (`tail: CON: not enough memory`) before anything is
+read of it, the exit status is 1, and `tail` goes on with the next
+operand. Files, a redirected standard input, a pipe, and any input
+counted from the start never need it.
 
 ## Building
 
@@ -203,13 +209,26 @@ host:
 - the headers for several files;
 - options, bad options, and files that cannot be opened;
 - diagnostics on standard error, a full disk, and exit statuses;
+- DOS calls that fail: getting a file's size, a seek and a read (failed
+  or short) while reading backwards, the seek to the part wanted, and a
+  read while copying, each followed by another file that must still be
+  copied;
+- little memory: files, pipes and forward reading without room for the
+  ring, a device read from its end refused, and too little for the
+  buffer;
 - output to the console, by reading the text screen back.
 
-Four helpers make the last ones possible. Three are small 8086 programs
-in `tests/`: `err2out.com` runs `tail` with standard error sent to
-standard output (DOS shells cannot redirect it), `keys.com` types keys
-into the BIOS keyboard buffer, and `scrdump.com` writes the text screen
-to a file. The fourth, `tail8.com`, is `tail.asm` assembled with
+Helpers make these possible. Five are small 8086 programs in `tests/`:
+`err2out.com` runs `tail` with standard error sent to standard output
+(DOS shells cannot redirect it), `keys.com` types keys into the BIOS
+keyboard buffer, and `scrdump.com` writes the text screen to a file.
+`fault.com` runs `tail` with INT 21h intercepted, and makes the Nth call
+of a given function fail, or a read come short; when `tail` has ended it
+puts the vector back, and writes a line that says whether the call was
+reached and whether the vector is the one it found, which the tests
+compare with the rest of the output. `lowmem.com` takes all the free
+memory but a few kilobytes and runs `tail` in what is left. So
+`tail.com` itself has no test code in it. The sixth, `tail8.com`, is `tail.asm` assembled with
 `-DRING=8`: a `tail` whose ring for device input is 8 bytes, so that a
 few typed keys fill it, come round in it, and are too many for it.
 

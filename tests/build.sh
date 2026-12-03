@@ -53,7 +53,7 @@ chmod +x "$work/jwasm"
 
 cd "$work/tree" || exit 2
 unset JWASM MAKEFLAGS MAKELEVEL
-helpers='build/err2out.com build/keys.com build/scrdump.com build/tail8.com'
+helpers='build/err2out.com build/keys.com build/scrdump.com build/fault.com build/lowmem.com build/tail8.com'
 
 # used FILE: the override was asked to assemble FILE
 used() { grep -qxF "$1" "$work/used" 2>/dev/null; }

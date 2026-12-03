@@ -15,7 +15,8 @@
 ; the rest is copied from there.  So neither the length of a line nor
 ; the size of a file is limited.  A character device cannot be read
 ; backwards: its input is kept in a ring, the memory left after the
-; program, of which the end is copied when the input ends.
+; program, of which the end is copied when the input ends.  Only then
+; is that memory needed.
 ;
 ; Build: jwasm -bin -DVERSION=0.01 -Fotail.com tail.asm
 ;        -DRING=n makes the ring n bytes, for the tests
@@ -26,7 +27,11 @@
         org     100h
 
 BUFSIZE equ     4096                    ; the read buffer, bytes
+ifdef RING
+MINHOLD equ     1
+else
 MINHOLD equ     4096                    ; the least ring for a device
+endif
 STACK   equ     256                     ; least stack above the ring
 
 CR      equ     13
@@ -37,8 +42,10 @@ start:
         cld
 
         ; DOS puts the stack at the top of the memory it gave us: it
-        ; must clear the buffer and the ring that follow the program
-        cmp     sp, offset buf + BUFSIZE + MINHOLD + STACK
+        ; must clear the buffer that follows the program.  What is
+        ; left above that is the ring, which only a device read from
+        ; its end needs (df_ring): it may be nothing.
+        cmp     sp, offset buf + BUFSIZE + STACK
         jae     mem_ok
         mov     dx, offset msg_nomem
         call    eputs
@@ -47,7 +54,7 @@ mem_ok:
 ifdef RING
         mov     word ptr [holdsz], RING
 else
-        mov     ax, sp                  ; the ring is the memory left
+        mov     ax, sp
         sub     ax, offset buf + BUFSIZE + STACK
         mov     [holdsz], ax
 endif
@@ -618,6 +625,12 @@ df_err: jmp     fileerr
 ; written over.
 
 df_ring:
+        cmp     word ptr [holdsz], MINHOLD
+        jae     dr_read
+        mov     bx, offset msg_noring
+        call    fileerr
+        jmp     df_close
+dr_read:
         call    rd
         jc      df_readerr
         jcxz    dr_ended
@@ -644,7 +657,7 @@ dr_fits:
 dr_added:
         or      cx, cx
         jnz     dr_add
-        jmp     df_ring
+        jmp     dr_read
 
         ; the input has ended: BX = the bytes held, and [sdist] is made
         ; the size of the part wanted
@@ -1041,6 +1054,7 @@ msg_denied      db      'Permission denied', 0
 msg_open        db      'cannot open', 0
 msg_read        db      'read error', 0
 msg_toobig      db      'too much input: only its end is copied', 0
+msg_noring      db      'not enough memory', 0
 msg_write       db      'tail: write error', CR, LF, 0
 msg_nomem       db      'tail: not enough memory', CR, LF, 0
 

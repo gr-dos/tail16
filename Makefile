@@ -32,7 +32,8 @@ $(JWASM_IS): FORCE
 
 # Test helpers (8086 .COM programs), and a tail.com whose ring for
 # device input is 8 bytes, so that typed keys can fill it.
-HELPERS = build/err2out.com build/keys.com build/scrdump.com build/tail8.com
+HELPERS = build/err2out.com build/keys.com build/scrdump.com build/fault.com \
+          build/lowmem.com build/tail8.com
 
 build/tail8.com: tail.asm VERSION $(JWASM_IS)
 	$(JW) $(JWFLAGS) -DVERSION=$(VERSION) -DRING=8 -Fo$@ tail.asm
