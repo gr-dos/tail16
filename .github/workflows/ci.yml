@@ -1,0 +1,38 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+
+      # make fetches and builds the pinned JWasm (scripts/fetch-jwasm);
+      # the build is cached per pin.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: build/tools
+          key: jwasm-ubuntu-24.04-${{ hashFiles('scripts/fetch-jwasm') }}
+
+      # mtools makes the floppy image the tests mount.
+      - name: Install DOSBox-X and mtools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y dosbox-x mtools
+
+      - name: Build
+        run: make
+
+      - name: Test
+        run: make test
+
+      - name: Package
+        run: make dist
+
+      # a JWASM override is honored, and the archive is reproducible
+      - name: Check the build
+        run: make check

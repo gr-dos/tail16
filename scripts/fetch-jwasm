@@ -1,0 +1,33 @@
+#!/bin/sh
+#
+# Fetch and build the pinned JWasm (github.com/Baron-von-Riedesel/JWasm),
+# unpatched, and print the path of the jwasm executable on stdout. The
+# source is fetched by commit, so the assembler, and with it tail.com, is
+# the same on every host. Reuses an existing build of the same commit.
+# Needs git, make and a C compiler.
+#
+# usage: scripts/fetch-jwasm [DESTDIR]     (default: build/tools)
+
+set -eu
+
+version=v2.20
+commit=ac54827ff40b77ecd6e77ed0866a43fc60cd5fe1
+repo=https://github.com/Baron-von-Riedesel/JWasm.git
+
+root=$(cd "$(dirname "$0")/.." && pwd)
+dest=${1:-"$root/build/tools"}
+dir="$dest/jwasm-$version-$(echo "$commit" | cut -c1-12)"
+jwasm="$dir/build/GccUnixR/jwasm"
+
+if [ ! -x "$jwasm" ]; then
+  rm -rf "$dir"
+  mkdir -p "$dir"
+  git -C "$dir" init -q
+  git -C "$dir" fetch -q --depth 1 "$repo" "$commit"
+  git -C "$dir" checkout -q FETCH_HEAD
+  [ "$(git -C "$dir" rev-parse HEAD)" = "$commit" ]
+  make -s -C "$dir" -f GccUnix.mak > "$dir/build.log" 2>&1 \
+    || { cat "$dir/build.log" >&2; exit 1; }
+fi
+
+echo "$jwasm"
