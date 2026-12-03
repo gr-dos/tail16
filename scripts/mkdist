@@ -1,0 +1,48 @@
+#!/bin/sh
+#
+# Write the release archive, build/tail16-VERSION.zip: tail.com, its
+# GR-DOS help topic, the README, the license and VERSION.
+#
+# The archive depends only on the contents of those files and on
+# SOURCE_DATE_EPOCH, so packaging twice gives the same bytes (with the
+# same zip):
+#   - every entry has the time SOURCE_DATE_EPOCH, as UTC.  The default
+#     is the time of the last git commit or, outside a git checkout,
+#     315532800 (1980-01-01, the earliest time a ZIP entry can have);
+#   - the entries are the files only, in the fixed order below, mode
+#     0644, with no owner and no extra fields.
+#
+# usage: scripts/mkdist     (from the top of the tree, after make)
+
+set -eu
+
+root=$(cd "$(dirname "$0")/.." && pwd)
+cd "$root"
+
+version=$(cat VERSION)
+zip=build/tail16-$version.zip
+stage=build/dist
+
+epoch=${SOURCE_DATE_EPOCH:-$(git log -1 --format=%ct 2>/dev/null || true)}
+epoch=${epoch:-315532800}
+
+TZ=UTC
+export TZ
+
+rm -rf "$stage" "$zip"
+mkdir -p "$stage/help/topics"
+cp tail.com README.md LICENSE VERSION "$stage/"
+cp help/topics/TAIL.txt "$stage/help/topics/"
+
+files='tail.com
+help/topics/TAIL.txt
+README.md
+LICENSE
+VERSION'
+
+cd "$stage"
+for f in $files; do
+  chmod 644 "$f"
+  touch -d "@$epoch" "$f"
+done
+printf '%s\n' "$files" | zip -q -X -D -@ "../tail16-$version.zip"

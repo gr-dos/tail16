@@ -1,0 +1,54 @@
+Topic: TAIL
+Summary: Shows the last lines of files, or of its input
+Origin: tail16
+Group: command
+Files: TAIL.COM
+
+Syntax
+  TAIL [-n [+]number | -c [+]number] [--] [[drive:][path]filename ...]
+
+  filename     A file to show the end of. With several, each is shown
+               under a line with its name, ==> NAME <==. A - is the
+               input. Without a filename, TAIL reads its input.
+  -n number    How many lines to show of each file, instead of the
+               last 10. -number means the same.
+  -n +number   Shows the file from line number on; the first is 1.
+  -c number    Shows the last number bytes instead of lines.
+  -c +number   Shows the file from byte number on; the first is 1.
+  --           Ends the switches: a later -name is a file name.
+  --help       Shows the usage. --version shows TAIL's release.
+
+Examples
+  TAIL README.TXT
+    Shows the last 10 lines of README.TXT.
+  TAIL -n 3 CONFIG.SYS AUTOEXEC.BAT
+    Shows the last 3 lines of each file, under its name.
+  DIR | TAIL -n 5
+    Shows the last 5 lines DIR writes.
+  TAIL -n +2 TABLE.TXT >BODY.TXT
+    Makes BODY.TXT from TABLE.TXT without its first line.
+  TAIL -c 512 DISK.IMG >LAST.BIN
+    Makes LAST.BIN from the last 512 bytes of DISK.IMG.
+
+Exit status
+  0  Every file was read.
+  1  A file could not be opened or read, the output failed (a full
+     disk), too much was typed to hold, or a bad switch.
+
+Notes
+  A line ends at a CR LF (DOS), a LF (Unix) or a CR (classic Mac OS),
+  in any mix. On the screen TAIL ends every line with CR LF, so each
+  kind of file reads properly. To a file or a pipe it copies the bytes
+  unchanged, line endings included, and adds none after a last line
+  that has no ending. So TAIL -n 5 UNIX.TXT >NEW.TXT keeps LF endings.
+
+  Lines may be of any length and files of any size: TAIL does not read
+  through a file, but looks for the lines from its end. A Ctrl+Z (1Ah)
+  in a file is a byte like any other; only typed input ends at one.
+  Typed input, and that of another device, is held in memory: TAIL
+  shows the end of up to about 50 KB of it.
+
+  Switches come before the file names, and the last of -n and -c is
+  the one used. TAIL does not expand wildcards, and has no -f. A file
+  that cannot be read is reported, and TAIL goes on with the next.
+  TAIL is gr-dos/tail16, under the MIT license.
